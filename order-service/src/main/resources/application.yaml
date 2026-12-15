@@ -1,0 +1,50 @@
+resilience4j:
+  retry:
+    configs:
+      default:
+        max-attempts: 3
+        wait-duration: 2s
+      instances:
+        retryProductsCall:
+          base-config: default
+          wait-duration: 3s
+  ratelimiter:
+    configs:
+      default:
+        limit-for-period: 2
+        limit-refresh-period: 5s
+        timeout-duration: 1s
+      myownconfig:
+        limit-for-period: 1
+        limit-refresh-period: 5s
+        timeout-duration: 1s
+      instances:
+        ratelimitProductsCall:
+          base-config: myownconfig
+          limit-refresh-period: 6s
+  circuitbreaker:
+    configs:
+      default:
+          sliding-window-size: 10
+          minimum-number-of-calls: 5
+          failure-rate-threshold: 50
+          wait-duration-in-open-state: 5s
+          permitted-number-of-calls-in-half-open-state: 3
+          automatic-transition-from-open-to-half-open-enabled: true
+      myCustomconfig:
+        permitted-number-of-calls-in-half-open-state: 4
+
+      instances:
+        circuitBreakProductCall:
+          base-config: default
+          permitted-number-of-calls-in-half-open-state: 5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,circuitbreakers,circuitbreakerevents,retries,ratelimiters,bulkheads
+
+  endpoint:
+    health:
+      show-details: always
