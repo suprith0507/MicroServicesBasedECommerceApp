@@ -30,7 +30,7 @@ public class OrdersService {
         var instance = discoveryClient.getInstances("inventory-service").getFirst();
         String uri=instance.getUri().toString();
         System.out.println("uri:"+uri);
-         var productlist= restClient.get().uri(uri+"/api/v1/products/getAllProducts").
+         var productlist= restClient.get().uri(uri+"/products/core/getAllProducts").
                  retrieve().body(String.class);
 
         System.out.println(productlist);
