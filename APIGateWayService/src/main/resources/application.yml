@@ -2,7 +2,7 @@ spring:
   cloud:
     gateway:
       server:
-        webmvc:
+        webflux:
           routes:
           - id: order-service
             uri: lb://ORDER-SERVICE
@@ -10,6 +10,18 @@ spring:
              - Path=/api/v1/orders/**
             filters:                         #these are the filters to be applied on the selected route
              - StripPrefix=2
+             - name: CustomGateWayFilter
+               args:
+                 enabled: true
+             - name: Authentication    #if you name your filter as XYZGatewayFilterFactory then you can just write XYZ here
+               args:
+                 enabled: true
+             - name : Authorization
+               args:
+                 allowedRoles:
+                  - ADMIN
+                  - DEVELOPER
+                 enabled: true
           - id: inventory-service
             uri: lb://INVENTORY-SERVICE
             predicates:
