@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+    <springProperty
+            scope="context"
+            name="appName"
+            source="spring.application.name"
+            defaultValue="unknown-service"/>
+
+    <property
+            name="LOG_DIR"
+            value="C:/elk-lab/logs"/>
+
+    <!-- Console appender -->
+    <appender name="CONSOLE"
+              class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>
+                %d{HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-}-%X{spanId:-}] %logger{36} : %msg%n
+            </pattern>
+        </encoder>
+    </appender>
+
+    <!-- JSON rolling file appender -->
+    <appender name="JSON_FILE"
+              class="ch.qos.logback.core.rolling.RollingFileAppender">
+
+        ${LOG_DIR}/${appName}.json
+
+        <rollingPolicy
+                class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+
+            <fileNamePattern>
+                ${LOG_DIR}/${appName}.%d{yyyy-MM-dd}.json.gz
+            </fileNamePattern>
+
+            <maxHistory>7</maxHistory>
+        </rollingPolicy>
+
+        <encoder
+                class="net.logstash.logback.encoder.LogstashEncoder">
+
+            <customFields>
+                {"service":"${appName}"}
+            </customFields>
+
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="JSON_FILE"/>
+    </root>
+
+</configuration>
