@@ -1,0 +1,133 @@
+
+
+services:
+
+  mysqldb:
+    image: mysql:latest
+    container_name: mysqlcontainer
+    ports:
+      - "3308:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=Sairam@9
+    volumes:
+      - mysqlvolume:/var/lib/mysql
+    networks:
+      - mynetwork
+    healthcheck:
+      test: [ "CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  kafka:
+    image: apache/kafka:latest
+    container_name: kafkacontainer
+    environment:
+        - KAFKA_NODE_ID=1
+        - KAFKA_PROCESS_ROLES=broker,controller
+        - KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093
+        - KAFKA_LISTENERS=PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+        - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafkacontainer:9092
+        - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+        - KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER
+        - KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+    networks:
+      - mynetwork
+    depends_on:
+       mysqldb:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list > /dev/null 2>&1" ]
+      interval: 15s
+      timeout: 15s
+      retries: 10
+      start_period: 60s
+  zipkin:
+    image: openzipkin/zipkin:latest
+    container_name: zipkin
+    networks:
+      - mynetwork
+    depends_on:
+       kafka:
+         condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "docker-healthcheck" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  config-server:
+    image: suprith0507/config-server:latest
+    container_name: config-server
+    networks:
+      - mynetwork
+    depends_on:
+      zipkin:
+        condition: service_healthy
+  wait-for-config:
+      image: alpine:latest
+      command: [ "sleep", "60" ]
+      depends_on:
+        config-server:
+          condition: service_started
+
+  discovery-server:
+    image: suprith0507/discovery-service:latest
+    container_name: discovery-service
+    environment:
+      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "false"
+      EUREKA_CLIENT_FETCH_REGISTRY: "false"
+    networks:
+      - mynetwork
+    depends_on:
+      wait-for-config:
+        condition: service_completed_successfully
+  wait-for-discovery:
+      image: alpine:latest
+      command: [ "sleep", "60" ]
+      depends_on:
+        discovery-server:
+          condition: service_started
+
+  apigatewayservice:
+    image : suprith0507/apigatewayservice:latest
+    container_name: APIGateWayService
+    ports:
+      - "8080:8080"
+    networks:
+      - mynetwork
+    depends_on:
+      wait-for-discovery:
+        condition: service_completed_successfully
+
+
+  order-service:
+    image: suprith0507/order-service:latest
+    container_name: order-service
+    networks:
+      - mynetwork
+    depends_on:
+      wait-for-discovery:
+          condition: service_completed_successfully
+  inventory-service:
+    image: suprith0507/inventory-service:latest
+    container_name: inventory-service
+    networks:
+      - mynetwork
+    depends_on:
+      wait-for-discovery:
+        condition: service_completed_successfully
+
+
+
+
+
+volumes:
+  myvolume:
+  mysqlvolume:
+    external: true
+networks:
+  mynetwork:
+    external: true
