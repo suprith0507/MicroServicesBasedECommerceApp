@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import java.util.ArrayList;
 import java.util.List;
 
-@FeignClient(name="inventory-service",path="/products/core")
+@FeignClient(name="inventory-service",path="/products/core" ,url = "http://inventory-service:9010")
 public interface ProductsOpenFeignClient {
 
     @GetMapping("/getAllProducts")

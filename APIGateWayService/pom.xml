@@ -11,7 +11,7 @@
 	<groupId>com.ecommerce</groupId>
 	<artifactId>APIGateWayService</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<packaging>war</packaging>
+	<packaging>jar</packaging>
 	<name/>
 	<description/>
 	<url/>
@@ -138,6 +138,37 @@
 						</path>
 					</annotationProcessorPaths>
 				</configuration>
+			</plugin>
+
+			<plugin>
+				<groupId>com.google.cloud.tools</groupId>
+				<artifactId>jib-maven-plugin</artifactId>
+				<version>3.5.4</version>
+
+				<configuration>
+					<to>
+						<image>suprith0507/apigatewayservice:v4</image>
+					</to>
+					<!-- needed for war packaging -->
+					<!--container>
+						<environment>
+							<JETTY_HTTP_PORT>8888</JETTY_HTTP_PORT>
+						</environment>
+						<ports>
+							<port>8888</port>
+						</ports>
+					</container-->
+				</configuration>
+
+				<executions>
+					<execution>
+						<id>build-docker-image</id>
+						<phase>package</phase>
+						<goals>
+							<goal>build</goal>
+						</goals>
+					</execution>
+				</executions>
 			</plugin>
 		</plugins>
 	</build>

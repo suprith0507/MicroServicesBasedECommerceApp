@@ -36,14 +36,16 @@ public class OrdersService {
 
         //just calling the products service using Eureka client and service discovery
 
-        var instances = discoveryClient.getInstances("inventory-service");
-        if(instances == null || instances.isEmpty()) throw new RuntimeException("Product service down");
+       // var instances = discoveryClient.getInstances("inventory-service");
+       // if(instances == null || instances.isEmpty()) throw new RuntimeException("Product service down");
 
-            String uri=instances.getFirst().getUri().toString();
-            System.out.println("uri:"+uri);
-            var productlist= restClient.get().uri(uri+"/products/core/getAllProducts").
-                    retrieve().body(String.class);
-            System.out.println(productlist);
+         //   String uri=instances.getFirst().getUri().toString();
+          //  System.out.println("uri:"+uri);
+           // var productlist= restClient.get().uri(uri+"/products/core/getAllProducts").
+           //         retrieve().body(String.class);
+          //
+        //
+        //  System.out.println(productlist);
 
 
         System.out.println("open feign client call");
