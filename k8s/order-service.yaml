@@ -25,7 +25,10 @@ spec:
               cpu: "500m"
           env:
             - name: SPRING_PROFILES_ACTIVE
-              value: "k8s"
+              valueFrom:
+                configMapKeyRef:
+                  name: myconfigmap
+                  key: SPRING_PROFILES_ACTIVE
           ports:
             - containerPort: 9020
 

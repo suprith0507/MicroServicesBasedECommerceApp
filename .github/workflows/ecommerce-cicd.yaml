@@ -1,0 +1,123 @@
+name: Ecommerce Microservices CI CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ecommerce-gke-deployment
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: kubernetes-project-519016
+  GKE_CLUSTER: ecommercecluster
+  GKE_REGION: europe-west2
+  K8S_NAMESPACE: default
+  DOCKERHUB_USERNAME: suprith0507
+
+jobs:
+  build-and-push:
+    name: Build and Push ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Verify these directories and images against your actual GitHub repository.
+          - { service: config-server, directory: config-server, image: config-server }
+          - { service: api-gateway, directory: apigatewayservice, image: apigatewayservice }
+          - { service: order-service, directory: orderservice, image: orderservice }
+          - { service: product-service, directory: productservice, image: productservice }
+          - { service: inventory-service, directory: inventoryservice, image: inventoryservice }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: ${{ matrix.directory }}/pom.xml
+      - name: Check Maven project
+        run: test -f '${{ matrix.directory }}/pom.xml'
+      - name: Build and test
+        working-directory: ${{ matrix.directory }}
+        run: mvn -B clean verify
+      - name: Build and push image using Jib
+        working-directory: ${{ matrix.directory }}
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          mvn -B jib:build -DskipTests \
+            "-Djib.to.image=${DOCKERHUB_USERNAME}/${{ matrix.image }}:${GITHUB_SHA}" \
+            "-Djib.to.auth.username=${DOCKERHUB_USERNAME}" \
+            "-Djib.to.auth.password=${DOCKERHUB_TOKEN}"
+
+  deploy:
+    name: Deploy sequentially to GKE
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Authenticate with existing IAM JSON key
+        uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          project_id: ${{ env.PROJECT_ID }}
+      - name: Get GKE credentials
+        uses: google-github-actions/get-gke-credentials@v3
+        with:
+          cluster_name: ${{ env.GKE_CLUSTER }}
+          location: ${{ env.GKE_REGION }}
+          project_id: ${{ env.PROJECT_ID }}
+      - name: Verify deployment targets before making changes
+        run: |
+          set -euo pipefail
+          kubectl get deployments -n "$K8S_NAMESPACE"
+          # The last three names below are placeholders until verified in GKE.
+          for deployment in config-server api-gateway-service order-service product-service inventory-service; do
+            kubectl get deployment "$deployment" -n "$K8S_NAMESPACE" >/dev/null
+            containers=$(kubectl get deployment "$deployment" -n "$K8S_NAMESPACE" -o jsonpath='{.spec.template.spec.containers[*].name}')
+            count=$(wc -w <<< "$containers")
+            if [ "$count" -ne 1 ]; then
+              echo "Deployment $deployment has $count containers. Replace wildcard updates with explicit container names."
+              exit 1
+            fi
+          done
+      # Rollouts are intentionally sequential in the requested order.
+      - name: Deploy Config Server first
+        run: |
+          set -euo pipefail
+          kubectl set image deployment/config-server "*=${DOCKERHUB_USERNAME}/config-server:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl rollout status deployment/config-server -n "$K8S_NAMESPACE" --timeout=300s
+      - name: Deploy API Gateway second
+        run: |
+          set -euo pipefail
+          kubectl set image deployment/api-gateway-service "*=${DOCKERHUB_USERNAME}/apigatewayservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl rollout status deployment/api-gateway-service -n "$K8S_NAMESPACE" --timeout=300s
+      - name: Deploy Order Service third
+        run: |
+          set -euo pipefail
+          kubectl set image deployment/order-service "*=${DOCKERHUB_USERNAME}/orderservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl rollout status deployment/order-service -n "$K8S_NAMESPACE" --timeout=300s
+      - name: Deploy Product Service fourth
+        run: |
+          set -euo pipefail
+          kubectl set image deployment/product-service "*=${DOCKERHUB_USERNAME}/productservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl rollout status deployment/product-service -n "$K8S_NAMESPACE" --timeout=300s
+      - name: Deploy Inventory Service fifth
+        run: |
+          set -euo pipefail
+          kubectl set image deployment/inventory-service "*=${DOCKERHUB_USERNAME}/inventoryservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl rollout status deployment/inventory-service -n "$K8S_NAMESPACE" --timeout=300s
+      - name: Show deployment status
+        if: always()
+        run: |
+          kubectl get deployments -n "$K8S_NAMESPACE" -o wide
+          kubectl get pods -n "$K8S_NAMESPACE" -o wide

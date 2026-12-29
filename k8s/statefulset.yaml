@@ -19,7 +19,10 @@ spec:
           image: mysql:8.4
           env:
             - name: MYSQL_ROOT_PASSWORD
-              value: "Sairam@9"
+              valueFrom:
+                secretKeyRef:
+                  name: mysecret
+                  key: password
 
           resources:
             requests:
