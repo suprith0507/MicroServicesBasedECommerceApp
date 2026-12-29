@@ -57,8 +57,8 @@ jobs:
       - name: Verify deployment targets before changes
         run: |
           set -euo pipefail
-          # Verify these names against your cluster, especially the last three.
-          for deployment in config-server api-gateway-service order-service product-service inventory-service; do
+          # Verify these names against your cluster, especially Order and Inventory.
+          for deployment in config-server api-gateway-service order-service inventory-service; do
             kubectl get deployment "$deployment" -n "$K8S_NAMESPACE" >/dev/null
             containers=$(kubectl get deployment "$deployment" -n "$K8S_NAMESPACE" -o jsonpath='{.spec.template.spec.containers[*].name}')
             count=$(wc -w <<< "$containers")
@@ -89,9 +89,10 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          test -f apigatewayservice/pom.xml
-          mvn -B -f apigatewayservice/pom.xml clean package -DskipTests
-          mvn -B -f apigatewayservice/pom.xml jib:build -DskipTests \
+          test -f APIGateWayService/pom.xml
+          # Git/Spring project folder: APIGateWayService; K8s Deployment: api-gateway-service; Docker image: apigatewayservice.
+          mvn -B -f APIGateWayService/pom.xml clean package -DskipTests
+          mvn -B -f APIGateWayService/pom.xml jib:build -DskipTests \
             "-Djib.to.image=${DOCKERHUB_USERNAME}/apigatewayservice:${GITHUB_SHA}" \
             "-Djib.to.auth.username=${DOCKERHUB_USERNAME}" \
             "-Djib.to.auth.password=${DOCKERHUB_TOKEN}"
@@ -114,29 +115,15 @@ jobs:
           kubectl set image deployment/order-service \
             "*=${DOCKERHUB_USERNAME}/orderservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
           kubectl rollout status deployment/order-service -n "$K8S_NAMESPACE" --timeout=300s
-      - name: Product Service - build push deploy wait
-        env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -f productservice/pom.xml
-          mvn -B -f productservice/pom.xml clean package -DskipTests
-          mvn -B -f productservice/pom.xml jib:build -DskipTests \
-            "-Djib.to.image=${DOCKERHUB_USERNAME}/productservice:${GITHUB_SHA}" \
-            "-Djib.to.auth.username=${DOCKERHUB_USERNAME}" \
-            "-Djib.to.auth.password=${DOCKERHUB_TOKEN}"
-          kubectl set env deployment/product-service "SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}" -n "$K8S_NAMESPACE"
-          kubectl set image deployment/product-service \
-            "*=${DOCKERHUB_USERNAME}/productservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
-          kubectl rollout status deployment/product-service -n "$K8S_NAMESPACE" --timeout=300s
       - name: Inventory Service - build push deploy wait
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          test -f inventoryservice/pom.xml
-          mvn -B -f inventoryservice/pom.xml clean package -DskipTests
-          mvn -B -f inventoryservice/pom.xml jib:build -DskipTests \
+          # Confirm inventory-service is the actual repository folder.
+          test -f inventory-service/pom.xml
+          mvn -B -f inventory-service/pom.xml clean package -DskipTests
+          mvn -B -f inventory-service/pom.xml jib:build -DskipTests \
             "-Djib.to.image=${DOCKERHUB_USERNAME}/inventoryservice:${GITHUB_SHA}" \
             "-Djib.to.auth.username=${DOCKERHUB_USERNAME}" \
             "-Djib.to.auth.password=${DOCKERHUB_TOKEN}"
