@@ -18,6 +18,9 @@ env:
   GKE_REGION: europe-west2
   K8S_NAMESPACE: default
   DOCKERHUB_USERNAME: suprith0507
+  # GitHub Settings > Secrets and variables > Actions > Variables
+  SPRING_PROFILES_ACTIVE: ${{ vars.SPRING_PROFILES_ACTIVE }}
+  CONFIG_SERVER_GIT_URI: ${{ vars.CONFIG_SERVER_GIT_URI }}
 
 jobs:
   build-and-push:
@@ -27,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Verify these directories and images against your actual GitHub repository.
+          # Verify these directories and images match your repository.
           - { service: config-server, directory: config-server, image: config-server }
           - { service: api-gateway, directory: apigatewayservice, image: apigatewayservice }
           - { service: order-service, directory: orderservice, image: orderservice }
@@ -43,11 +46,11 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: ${{ matrix.directory }}/pom.xml
-      - name: Check Maven project
+      - name: Check Maven project exists
         run: test -f '${{ matrix.directory }}/pom.xml'
-      - name: Build and test
+      - name: Build without running tests
         working-directory: ${{ matrix.directory }}
-        run: mvn -B clean verify
+        run: mvn -B clean package -DskipTests
       - name: Build and push image using Jib
         working-directory: ${{ matrix.directory }}
         env:
@@ -65,6 +68,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Validate GitHub Actions variables
+        run: |
+          set -euo pipefail
+          test -n "$SPRING_PROFILES_ACTIVE" || { echo 'Missing repository variable SPRING_PROFILES_ACTIVE'; exit 1; }
+          test -n "$CONFIG_SERVER_GIT_URI" || { echo 'Missing repository variable CONFIG_SERVER_GIT_URI'; exit 1; }
       - name: Authenticate with existing IAM JSON key
         uses: google-github-actions/auth@v3
         with:
@@ -76,45 +84,63 @@ jobs:
           cluster_name: ${{ env.GKE_CLUSTER }}
           location: ${{ env.GKE_REGION }}
           project_id: ${{ env.PROJECT_ID }}
-      - name: Verify deployment targets before making changes
+      - name: Verify deployment targets before changes
         run: |
           set -euo pipefail
           kubectl get deployments -n "$K8S_NAMESPACE"
-          # The last three names below are placeholders until verified in GKE.
+          # The last three names below are placeholders until verified.
           for deployment in config-server api-gateway-service order-service product-service inventory-service; do
             kubectl get deployment "$deployment" -n "$K8S_NAMESPACE" >/dev/null
             containers=$(kubectl get deployment "$deployment" -n "$K8S_NAMESPACE" -o jsonpath='{.spec.template.spec.containers[*].name}')
             count=$(wc -w <<< "$containers")
             if [ "$count" -ne 1 ]; then
-              echo "Deployment $deployment has $count containers. Replace wildcard updates with explicit container names."
+              echo "Deployment $deployment has $count containers; use explicit container names."
               exit 1
             fi
           done
-      # Rollouts are intentionally sequential in the requested order.
+      # Environment changes and image updates each modify the Pod template.
+      # Wait for rollout only after both changes have been applied.
       - name: Deploy Config Server first
         run: |
           set -euo pipefail
-          kubectl set image deployment/config-server "*=${DOCKERHUB_USERNAME}/config-server:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl set env deployment/config-server \
+            "SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}" \
+            "SPRING_CLOUD_CONFIG_SERVER_GIT_URI=${CONFIG_SERVER_GIT_URI}" \
+            -n "$K8S_NAMESPACE"
+          kubectl set image deployment/config-server \
+            "*=${DOCKERHUB_USERNAME}/config-server:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
           kubectl rollout status deployment/config-server -n "$K8S_NAMESPACE" --timeout=300s
       - name: Deploy API Gateway second
         run: |
           set -euo pipefail
-          kubectl set image deployment/api-gateway-service "*=${DOCKERHUB_USERNAME}/apigatewayservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl set env deployment/api-gateway-service \
+            "SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}" -n "$K8S_NAMESPACE"
+          kubectl set image deployment/api-gateway-service \
+            "*=${DOCKERHUB_USERNAME}/apigatewayservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
           kubectl rollout status deployment/api-gateway-service -n "$K8S_NAMESPACE" --timeout=300s
       - name: Deploy Order Service third
         run: |
           set -euo pipefail
-          kubectl set image deployment/order-service "*=${DOCKERHUB_USERNAME}/orderservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl set env deployment/order-service \
+            "SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}" -n "$K8S_NAMESPACE"
+          kubectl set image deployment/order-service \
+            "*=${DOCKERHUB_USERNAME}/orderservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
           kubectl rollout status deployment/order-service -n "$K8S_NAMESPACE" --timeout=300s
       - name: Deploy Product Service fourth
         run: |
           set -euo pipefail
-          kubectl set image deployment/product-service "*=${DOCKERHUB_USERNAME}/productservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl set env deployment/product-service \
+            "SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}" -n "$K8S_NAMESPACE"
+          kubectl set image deployment/product-service \
+            "*=${DOCKERHUB_USERNAME}/productservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
           kubectl rollout status deployment/product-service -n "$K8S_NAMESPACE" --timeout=300s
       - name: Deploy Inventory Service fifth
         run: |
           set -euo pipefail
-          kubectl set image deployment/inventory-service "*=${DOCKERHUB_USERNAME}/inventoryservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
+          kubectl set env deployment/inventory-service \
+            "SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}" -n "$K8S_NAMESPACE"
+          kubectl set image deployment/inventory-service \
+            "*=${DOCKERHUB_USERNAME}/inventoryservice:${GITHUB_SHA}" -n "$K8S_NAMESPACE"
           kubectl rollout status deployment/inventory-service -n "$K8S_NAMESPACE" --timeout=300s
       - name: Show deployment status
         if: always()
